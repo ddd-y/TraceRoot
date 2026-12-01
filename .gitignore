@@ -1,0 +1,63 @@
+# ===== 构建输出 =====
+out/
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+build.ninja
+compile_commands.json
+*.ninja
+
+# ===== 编译产物 =====
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.exe
+*.out
+*.dylib
+
+# ===== BPF 编译产物 =====
+*.bpf.o
+
+# ===== 生成的内核头（内核版本相关，不入库，用 bpftool 生成）=====
+TraceRoot/TraceRoot/bpf/vmlinux.h
+
+# ===== 编译出的可执行文件 =====
+TraceRoot/TraceRoot/TraceRoot
+TraceRoot/TraceRoot/kernsight_test
+demo/bench
+
+# ===== 运行期产物（诊断输出）=====
+baseline.json
+plan.json
+trace.json
+report.json
+suggestions.json
+llm_suggestions.json
+llm_report.json
+
+# ===== Visual Studio / CMake IDE =====
+.vs/
+*.sln
+*.slnx
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.user
+*.suo
+*.VC.db
+*.VC.db-shm
+*.VC.db-wal
+
+# ===== 其它 IDE / 编辑器 / 系统 =====
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db

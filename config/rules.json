@@ -1,0 +1,71 @@
+{
+  "rules": [
+    {
+      "id": "cpu_cache_miss",
+      "when": {
+        "all": [
+          { "metric": "ipc", "op": "<", "value": 1.8 },
+          { "metric": "cache_miss_pct", "op": ">", "value": 12.0 }
+        ],
+        "any": []
+      },
+      "bottleneck": "cpu",
+      "score": 0.85,
+      "evidence": "IPC={ipc:.2f} 偏低，cache miss={cache_miss_pct:.1f}% 偏高",
+      "suggest_probe": "cpu_hotspot"
+    },
+    {
+      "id": "cpu_branch_miss",
+      "when": {
+        "all": [
+          { "metric": "ipc", "op": "<", "value": 1.5 },
+          { "metric": "branch_miss_pct", "op": ">", "value": 8.0 }
+        ],
+        "any": []
+      },
+      "bottleneck": "cpu",
+      "score": 0.7,
+      "evidence": "IPC={ipc:.2f} 偏低，branch miss={branch_miss_pct:.1f}% 偏高",
+      "suggest_probe": "cpu_hotspot"
+    },
+    {
+      "id": "mem_fault_pressure",
+      "when": {
+        "all": [
+          { "metric": "majflt_per_sec", "op": ">", "value": 5.0 },
+          { "metric": "rss_peak_bytes", "op": ">", "value": 536870912.0 }
+        ],
+        "any": []
+      },
+      "bottleneck": "memory",
+      "score": 0.7,
+      "evidence": "major fault={majflt_per_sec:.1f}/s，峰值 RSS={rss_peak_bytes:.0f}B",
+      "suggest_probe": "page_fault"
+    },
+    {
+      "id": "io_wait",
+      "when": {
+        "all": [ { "metric": "io_wait_pct", "op": ">", "value": 10.0 } ],
+        "any": []
+      },
+      "bottleneck": "io",
+      "score": 0.75,
+      "evidence": "iowait={io_wait_pct:.1f}%",
+      "suggest_probe": "block_io"
+    },
+    {
+      "id": "sched_contention",
+      "when": {
+        "all": [
+          { "metric": "involuntary_cs_per_sec", "op": ">", "value": 200.0 },
+          { "metric": "avg_cores_used", "op": "<", "value": 1.0 }
+        ],
+        "any": []
+      },
+      "bottleneck": "sched",
+      "score": 0.65,
+      "evidence": "非自愿切换={involuntary_cs_per_sec:.0f}/s 但仅用 {avg_cores_used:.2f} 核",
+      "suggest_probe": "sched_latency"
+    }
+  ]
+}
