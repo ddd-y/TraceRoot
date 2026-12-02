@@ -32,8 +32,11 @@ def main() -> int:
                 raise InputError("HTML 和 JSON 需要两个不同的输出路径")
             result = generate_report(document)
         write_json(args.output, result)
-        if args.command == "report" and args.html:
-            write_text(args.html, render_html(result))
+        if args.command == "report":
+            if args.html:
+                write_text(args.html, render_html(result))
+            if notice := result.get("model_notice"):
+                print(notice, file=sys.stderr)
     except (InputError, OSError, UnicodeError) as error:
         print(f"kernsight-agent: {error}", file=sys.stderr)
         return 1

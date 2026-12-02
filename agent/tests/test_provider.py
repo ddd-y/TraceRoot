@@ -3,10 +3,13 @@ import json
 import os
 import socket
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
+from agent.html_report import render_html
 from agent.provider import ChatCompletionsProvider, ModelError
+from agent.report import generate_report
 
 
 class ChatCompletionsProviderTest(unittest.TestCase):
@@ -79,6 +82,25 @@ class ChatCompletionsProviderTest(unittest.TestCase):
                 with patch.object(self.provider._opener, "open", return_value=self.response(content, finish_reason)):
                     with self.assertRaises(ModelError):
                         self.provider.complete("Prompt", {})
+
+    def test_report_explains_request_and_response_failures_without_private_details(self):
+        trace = json.loads((Path(__file__).with_name("fixtures") / "trace_symbolized.json").read_text())
+        for failure, expected in (
+            (HTTPError(self.url, 401, "private reason", {}, io.BytesIO(b"private body")), "HTTP 401"),
+            (URLError(socket.timeout("private reason")), "模型请求超时"),
+            (self.response("private content", "length"), "模型回复不完整"),
+        ):
+            with self.subTest(expected=expected):
+                with patch.object(self.provider._opener, "open", side_effect=[failure] * 3):
+                    with patch("agent.provider.time.sleep"):
+                        report = generate_report(trace, self.provider)
+                self.assertEqual(report["status"], "degraded")
+                self.assertIn(expected, report["model_notice"])
+                html = render_html(report)
+                self.assertIn(expected, html)
+                for secret in ("private reason", "private body", "private content", "example-key", self.url):
+                    self.assertNotIn(secret, html)
+                    self.assertNotIn(secret, json.dumps(report))
 
     def test_reads_environment_and_rejects_invalid_timeout(self):
         values = {

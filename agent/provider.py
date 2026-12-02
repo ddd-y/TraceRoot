@@ -9,13 +9,18 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Protocol
+from typing import Any, Optional, Protocol
 
 from .contracts import decode_json
 
 
 class ModelError(RuntimeError):
     """The model is misconfigured, unreachable, or returned an invalid response."""
+
+    def __init__(self, message: str, *, category: str = "request", http_status: Optional[int] = None):
+        super().__init__(message)
+        self.category = category
+        self.http_status = http_status
 
 
 class ModelProvider(Protocol):
@@ -34,9 +39,9 @@ def _decode_object(raw: str, error: str) -> dict[str, Any]:
     try:
         value = decode_json(raw)
     except (ValueError, RecursionError):
-        raise ModelError(error) from None
+        raise ModelError(error, category="response") from None
     if not isinstance(value, dict):
-        raise ModelError(error)
+        raise ModelError(error, category="response")
     return value
 
 
@@ -48,16 +53,17 @@ _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 class ChatCompletionsProvider:
     def __init__(self, api_key: str, model: str, base_url: str, timeout: float = 30.0):
         if not api_key or any(not 33 <= ord(char) <= 126 for char in api_key):
-            raise ModelError("Invalid KERNSIGHT_LLM_API_KEY")
+            raise ModelError("Invalid KERNSIGHT_LLM_API_KEY", category="configuration")
         if not model.strip():
-            raise ModelError("Missing KERNSIGHT_LLM_MODEL")
+            raise ModelError("Missing KERNSIGHT_LLM_MODEL", category="configuration")
         if not math.isfinite(timeout) or timeout <= 0:
-            raise ModelError("KERNSIGHT_LLM_TIMEOUT_SECONDS must be a positive finite number")
+            raise ModelError("KERNSIGHT_LLM_TIMEOUT_SECONDS must be a positive finite number",
+                             category="configuration")
         try:
             base = urllib.parse.urlsplit(base_url)
             port = base.port
         except ValueError:
-            raise ModelError("Invalid KERNSIGHT_LLM_BASE_URL") from None
+            raise ModelError("Invalid KERNSIGHT_LLM_BASE_URL", category="configuration") from None
         if (
             base.scheme not in {"https", "http"}
             or not base.hostname
@@ -68,7 +74,7 @@ class ChatCompletionsProvider:
             or not base_url.isascii()
             or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in base_url)
         ):
-            raise ModelError("KERNSIGHT_LLM_BASE_URL must be an HTTP(S) API base URL")
+            raise ModelError("KERNSIGHT_LLM_BASE_URL must be an HTTP(S) API base URL", category="configuration")
         endpoint = base._replace(path=base.path.rstrip("/") + "/chat/completions")
         self._url = endpoint.geturl()
         self._api_key = api_key
@@ -82,12 +88,13 @@ class ChatCompletionsProvider:
         for name in ("KERNSIGHT_LLM_API_KEY", "KERNSIGHT_LLM_MODEL", "KERNSIGHT_LLM_BASE_URL"):
             value = os.environ.get(name, "").strip()
             if not value:
-                raise ModelError(f"Missing {name}")
+                raise ModelError(f"Missing {name}", category="configuration")
             values[name] = value
         try:
             timeout = float(os.environ.get("KERNSIGHT_LLM_TIMEOUT_SECONDS", "30"))
         except ValueError:
-            raise ModelError("KERNSIGHT_LLM_TIMEOUT_SECONDS must be a positive finite number") from None
+            raise ModelError("KERNSIGHT_LLM_TIMEOUT_SECONDS must be a positive finite number",
+                             category="configuration") from None
         return cls(
             api_key=values["KERNSIGHT_LLM_API_KEY"],
             model=values["KERNSIGHT_LLM_MODEL"],
@@ -120,46 +127,53 @@ class ChatCompletionsProvider:
         try:
             response_text = raw.decode("utf-8")
         except UnicodeDecodeError:
-            raise ModelError("Model API returned a response that is not UTF-8") from None
+            raise ModelError("Model API returned a response that is not UTF-8", category="response") from None
         response = _decode_object(response_text, "Model API did not return a valid JSON object")
         try:
             choice = response["choices"][0]
             message = choice["message"]
             answer = message["content"]
             if choice.get("finish_reason") not in {None, "stop"} or message.get("refusal"):
-                raise ModelError("Model did not complete the JSON response")
+                raise ModelError("Model did not complete the JSON response", category="response")
         except (AttributeError, IndexError, KeyError, TypeError):
-            raise ModelError("Model API response did not contain a chat completion") from None
+            raise ModelError("Model API response did not contain a chat completion", category="response") from None
         if not isinstance(answer, str):
-            raise ModelError("Model chat completion did not contain text")
+            raise ModelError("Model chat completion did not contain text", category="response")
         return _decode_object(answer, "Model chat completion did not contain a valid JSON object")
 
     def _request(self, request: urllib.request.Request) -> bytes:
         for attempt in range(len(_RETRY_DELAYS) + 1):
+            category = "request"
+            status = None
             try:
                 with self._opener.open(request, timeout=self._timeout) as response:
                     raw = response.read(_MAX_RESPONSE_BYTES + 1)
                 if len(raw) > _MAX_RESPONSE_BYTES:
-                    raise ModelError("Model API response exceeds the size limit")
+                    raise ModelError("Model API response exceeds the size limit", category="response")
                 return raw
             except urllib.error.HTTPError as error:
                 status = error.code
                 error.close()
                 if 300 <= status < 400:
-                    raise ModelError("Model API redirected the request. Check KERNSIGHT_LLM_BASE_URL") from None
+                    raise ModelError("Model API redirected the request. Check KERNSIGHT_LLM_BASE_URL",
+                                     category="configuration") from None
                 message = f"Model API returned HTTP {status}"
                 retryable = status in _RETRYABLE_STATUS
             except urllib.error.URLError as error:
                 message = "Could not reach the Model API"
                 retryable = isinstance(error.reason, (socket.timeout, TimeoutError, ConnectionError))
+                if isinstance(error.reason, (socket.timeout, TimeoutError)):
+                    category = "timeout"
                 if isinstance(error.reason, socket.gaierror):
                     retryable = error.reason.errno == socket.EAI_AGAIN
-            except (socket.timeout, TimeoutError, ConnectionError, http.client.IncompleteRead):
+            except (socket.timeout, TimeoutError, ConnectionError, http.client.IncompleteRead) as error:
                 message = "Connection to the Model API was interrupted or timed out"
+                if isinstance(error, (socket.timeout, TimeoutError)):
+                    category = "timeout"
                 retryable = True
             except (OSError, ValueError, http.client.HTTPException):
                 raise ModelError("Model API request failed") from None
             if not retryable or attempt == len(_RETRY_DELAYS):
-                raise ModelError(message)
+                raise ModelError(message, category=category, http_status=status)
             time.sleep(_RETRY_DELAYS[attempt])
         raise AssertionError("all model request attempts exhausted")

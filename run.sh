@@ -45,13 +45,6 @@ create_run_dir() {
 generate_report() {
     run_agent report --input "$1" --output "$run_dir/report.json" --html "$run_dir/report.html"
     printf '\n请用浏览器打开 %s\n' "$run_dir/report.html"
-    python3 -B -c '
-import json
-import sys
-with open(sys.argv[1], encoding="utf-8") as source:
-    if json.load(source).get("status") == "degraded":
-        print("模型未能生成有效报告，已保存可核实的数据摘要。")
-' "$run_dir/report.json"
 }
 
 pid=

@@ -194,7 +194,7 @@ python3 -m agent report --input trace.json --output report.json
 
 配置 `KERNSIGHT_LLM_API_KEY`、`KERNSIGHT_LLM_MODEL` 和 `KERNSIGHT_LLM_BASE_URL` 后，Agent 请求兼容 Chat Completions JSON 模式的服务。base URL 应指向 API 根路径（例如 `https://example.com/v1`）。Agent 会追加 `/chat/completions`。`KERNSIGHT_LLM_TIMEOUT_SECONDS` 控制单次尝试的网络超时，默认为 30 秒。`analyze` 默认使用仓库中的探针目录，也可以用 `--catalog` 读取 `ProbeCatalog::toJsonForPrompt()` 导出的目录。
 
-模型缺少配置、请求失败或返回无效内容时，`analyze` 写出绑定当前 `scan_id` 的空建议，`report` 写出 `status: degraded` 的证据摘要。离线样例位于 `agent/tests/fixtures/`，运行 `python3 -m unittest discover -s agent/tests -v` 可验证 Python Agent。
+模型缺少配置、请求失败或返回无效内容时，`analyze` 写出绑定当前 `scan_id` 的空建议。生成报告时，Agent 逐条核对模型分析引用的证据，允许 L1、L2、L3 等技术术语，实测数字仍由程序填写。部分分析通过校验时会保留有效内容并标为 `partial`。模型请求失败或没有分析通过时，报告生成 `degraded` 的实测数据摘要。终端和 HTML 会显示具体原因。离线样例位于 `agent/tests/fixtures/`，运行 `python3 -m unittest discover -s agent/tests -v` 可验证 Python Agent。
 
 ### 自动测试
 

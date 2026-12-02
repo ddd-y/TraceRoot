@@ -115,6 +115,7 @@ class GenerateReportTest(unittest.TestCase):
         self.assertEqual(result["schema_version"], "kernsight.report/1.0")
         self.assertEqual(result["plan_id"], self.trace["plan_id"])
         self.assertEqual(result["status"], "ok")
+        self.assertNotIn("model_notice", result)
         self.assertEqual(len(result["findings"]), 1)
         finding = result["findings"][0]
         self.assertEqual(finding["location"], "cache_thrash (/work/local-only/bench.cpp:18)")
@@ -213,10 +214,50 @@ class GenerateReportTest(unittest.TestCase):
                 self.assertIn(message, deep)
                 self.assertNotIn("local-only", html)
 
+    def test_technical_terms_with_digits_are_kept_in_chinese_analysis(self):
+        response = report_response("cpu_hotspot_0")
+        response["findings"][0].update(
+            root_cause="可能与L1缓存和Ｌ２缓存的访问局部性有关",
+            recommendation="复测AVX2实现对L3缓存访问的影响",
+        )
+        self.provider.complete.return_value = response
+
+        report = generate_report(self.trace, self.provider)
+
+        self.assertEqual(report["status"], "ok")
+        self.assertNotIn("model_notice", report)
+        finding, = report["findings"]
+        self.assertIn("可能与L1缓存和Ｌ２缓存的访问局部性有关", finding["root_cause"])
+        self.assertEqual(finding["recommendation"], "复测AVX2实现对L3缓存访问的影响")
+
+    def test_invalid_model_findings_preserve_valid_analysis(self):
+        for invalid in (
+            {"root_cause": "改完预计提速３０％"},
+            {"recommendation": "建议检查L20缓存"},
+            {"evidence_ids": ["invented_evidence"]},
+            {"recommendation": "检查 /private/example/target.cpp"},
+        ):
+            with self.subTest(invalid=invalid):
+                response = report_response("baseline")
+                response["findings"][0].update(invalid)
+                response["findings"].extend(report_response("cpu_hotspot_0")["findings"])
+                self.provider.complete.return_value = response
+
+                report = generate_report(self.trace, self.provider)
+
+                self.assertEqual(report["status"], "partial")
+                self.assertTrue(report["model_notice"])
+                self.assertIn(report["model_notice"], render_html(report))
+                finding, = report["findings"]
+                self.assertEqual(finding["confidence"], "hypothesis")
+                self.assertEqual(finding["location"], "cache_thrash (/work/local-only/bench.cpp:18)")
+                self.assertIn({"path": "/probes/cpu_hotspot/top/0/samples", "value": 45}, finding["evidence"])
+
     def test_unsupported_model_evidence_falls_back_to_observed_facts(self):
         self.provider.complete.return_value = report_response("invented_evidence")
         result = generate_report(self.trace, self.provider)
         self.assertEqual(result["status"], "degraded")
+        self.assertTrue(result["model_notice"])
         finding = result["findings"][0]
         self.assertEqual(finding["confidence"], "insufficient")
         self.assertIn({"path": "/probes/cpu_hotspot/top/0/samples", "value": 45}, finding["evidence"])
@@ -242,9 +283,15 @@ class GenerateReportTest(unittest.TestCase):
         self.assertIn("空载整机等待记录数", html)
 
         self.provider.complete.return_value = report_response("sched_system")
-        fallback = generate_report(self.trace, self.provider)
-        self.assertEqual(fallback["status"], "degraded")
-        self.assertTrue(any(f["location"] == "目标线程就绪等待" for f in fallback["findings"]))
+        partial = generate_report(self.trace, self.provider)
+        self.assertEqual(partial["status"], "partial")
+        self.assertTrue(partial["model_notice"])
+        self.assertEqual(
+            {(item["location"], item["confidence"]) for item in partial["findings"]},
+            {("带载整机就绪队列", "hypothesis"), ("目标线程就绪等待", "insufficient")},
+        )
+        target = next(item for item in partial["findings"] if item["location"] == "目标线程就绪等待")
+        self.assertIn({"path": "/probes/sched_latency/target/total", "value": 5}, target["evidence"])
 
     def test_invalid_and_empty_traces_are_handled_without_model(self):
         with self.assertRaises(InputError):

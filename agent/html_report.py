@@ -35,6 +35,7 @@ header { padding: clamp(1.35rem, 4vw, 2.25rem); border-top: 4px solid var(--acce
 .confidence { color: var(--muted); background: #eef2f4; }
 .plan { margin-top: .5rem; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .plan code { margin-left: .35rem; }
+.model-notice { margin-top: .75rem; color: #69450b; }
 dl { margin: 0; }
 dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .6rem; margin: 1.4rem 0 0; }
@@ -145,8 +146,10 @@ def _stages(stages: dict[str, Any], scheduling: list[dict[str, Any]]) -> str:
 
 
 def render_html(report: dict[str, Any]) -> str:
-    states = {"ok": "模型分析已生成", "partial": "部分数据可用", "degraded": "基础数据摘要"}
+    states = {"ok": "模型分析已生成", "partial": "部分结果可用", "degraded": "基础数据摘要"}
     state = report["status"]
+    notice = report.get("model_notice")
+    model_notice = f'<p class="model-notice">{escape(notice)}</p>' if notice else ""
     capture = report.get("capture", {})
     capture_labels = {"pid": "按进程限时采集", "sample": "内置样例"}
     facts = [("采集方式", capture_labels.get(capture.get("mode"), "启动目标采集"))]
@@ -189,6 +192,7 @@ def render_html(report: dict[str, Any]) -> str:
     <header>
       <div class="heading"><h1>性能诊断报告</h1><span class="status {escape(state)}">{states[state]}</span></div>
       <p class="plan">采集计划 <code>{escape(report["plan_id"])}</code></p>
+      {model_notice}
       <dl class="metrics">{metrics}</dl>
     </header>
     {stage_sections}
