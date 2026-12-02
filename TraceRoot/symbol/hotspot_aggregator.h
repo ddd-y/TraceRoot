@@ -10,12 +10,15 @@
 
 #include "../common/result.h"
 #include "i_symbol_resolver.h"
+#include "module_mapper.h"
 #include "source_extractor.h"
 
 namespace tr {
 
 class HotspotAggregator {
 public:
+  static void addLocations(nlohmann::json& probes, const ModuleMappings& mappings, ISymbolResolver& resolver);
+
   struct Options {
     int top_n{20};
     int snippet_context{6};

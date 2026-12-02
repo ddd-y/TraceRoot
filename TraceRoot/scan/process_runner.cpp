@@ -69,7 +69,8 @@ Result<std::optional<TargetUser>> targetUser() {
 
 } // namespace
 
-ProcessRunner::ProcessRunner(RunSpec spec) : spec_(std::move(spec)) {}
+ProcessRunner::ProcessRunner(RunSpec spec, int stdoutFd, int stderrFd)
+    : spec_(std::move(spec)), stdoutFd_(stdoutFd), stderrFd_(stderrFd) {}
 
 ProcessRunner::~ProcessRunner() {
   if (pid_ > 0 && !result_.exited) {
@@ -122,6 +123,8 @@ Result<pid_t> ProcessRunner::startPaused() {
       }
     }
     if (!spec_.cwd.empty() && ::chdir(spec_.cwd.c_str()) < 0) ::_exit(126);
+    if (stdoutFd_ >= 0 && ::dup2(stdoutFd_, STDOUT_FILENO) < 0) ::_exit(126);
+    if (stderrFd_ >= 0 && ::dup2(stderrFd_, STDERR_FILENO) < 0) ::_exit(126);
 
     if (!spec_.cpu_affinity.empty()) {
       cpu_set_t set;

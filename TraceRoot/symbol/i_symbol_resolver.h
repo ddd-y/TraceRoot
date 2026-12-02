@@ -29,7 +29,7 @@ class ISymbolResolver {
 public:
   virtual ~ISymbolResolver() = default;
 
-  // 批量解析。addrs 是相对 module 的偏移地址（= 运行时 IP - 模块加载基址）。
+  // 批量解析。addrs 是对应 ELF PT_LOAD 段中的虚拟地址。
   // 返回与 addrs 一一对应的结果。
   virtual Result<std::vector<SymbolLocation>> resolveBatch(
       const std::vector<uint64_t>& addrs, const std::string& module) = 0;

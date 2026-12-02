@@ -1,19 +1,48 @@
 #pragma once
 
-// 读 /proc/<pid>/maps，把运行时 IP 归到模块、算加载基址。
-// PIE 二进制运行时 IP = 加载基址 + ELF 内偏移，addr2line 需要的是后者。
-
+#include <compare>
 #include <cstdint>
+#include <optional>
+#include <set>
 #include <string>
+#include <vector>
 
-#include <unistd.h>
-
-#include "../common/result.h"
+#include <sys/types.h>
 
 namespace tr {
 
-// 返回 exePath（目标可执行文件）在 /proc/<pid>/maps 里的加载基址（首个映射段起始地址）。
-// 非 PIE 二进制基址为 0。
-Result<uint64_t> moduleLoadBase(pid_t pid, const std::string& exePath);
+struct MappedModule {
+  std::string path;
+  dev_t device;
+  ino_t inode;
+
+  auto operator<=>(const MappedModule&) const = default;
+  bool matchesFile() const;
+  std::vector<std::optional<uint64_t>> elfAddresses(const std::vector<uint64_t>& offsets) const;
+};
+
+struct MappedAddress {
+  MappedModule module;
+  uint64_t fileOffset;
+
+  bool operator==(const MappedAddress&) const = default;
+};
+
+class ModuleMappings {
+public:
+  void record(std::string snapshot);
+  std::optional<MappedAddress> find(uint64_t ip) const;
+
+private:
+  struct Mapping {
+    uint64_t start, end, offset;
+    MappedModule module;
+
+    auto operator<=>(const Mapping&) const = default;
+  };
+
+  std::string lastSnapshot_;
+  std::set<Mapping> mappings_;
+};
 
 } // namespace tr

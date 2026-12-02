@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../../common/fs.h"
 #include "../../symbol/addr2line_resolver.h"
 #include "../../symbol/hotspot_aggregator.h"
 #include "../../symbol/module_mapper.h"
@@ -61,18 +62,39 @@ TR_TEST(addr2line_resolve_self) {
   std::string exe = selfExe();
   if (exe.empty()) TR_SKIP("无法获取自身可执行文件路径");
 
-  auto base = moduleLoadBase(::getpid(), exe);
-  if (!base) TR_SKIP("无法获取加载基址: " + base.error().message);
-
   volatile int x = symbol_probe_fn(1);   // 触达，确保函数被编译出来
   (void)x;
 
-  uint64_t addr = (uint64_t)(uintptr_t)&symbol_probe_fn;
-  uint64_t offset = addr - base.value();
+  ModuleMappings mappings;
+  auto snapshot = readProcFile("/proc/self/maps");
+  TR_ASSERT(bool(snapshot));
+  mappings.record(std::move(snapshot.value()));
+  auto mapped = mappings.find(reinterpret_cast<uintptr_t>(&symbol_probe_fn));
+  TR_ASSERT(bool(mapped));
+  TR_ASSERT_EQ(mapped->module.path, exe);
+  auto addresses = mapped->module.elfAddresses({mapped->fileOffset});
+  TR_ASSERT(bool(addresses[0]));
 
-  auto locs = resolver.value()->resolveBatch({offset}, exe);
+  auto locs = resolver.value()->resolveBatch({*addresses[0]}, exe);
   TR_ASSERT(bool(locs));
   TR_ASSERT(locs.value()[0].function.find("symbol_probe_fn") != std::string::npos);
+}
+
+TR_TEST(module_mappings_preserve_offsets_and_reject_reused_addresses) {
+  ModuleMappings mappings;
+  mappings.record("1000-2000 r-xp 00003000 08:01 11 /tmp/target with spaces\n"
+                  "3000-4000 r-xp 00001000 08:01 12 /tmp/lib.so\n");
+  auto target = mappings.find(0x1080);
+  TR_ASSERT(bool(target));
+  TR_ASSERT_EQ(target->module.path, std::string("/tmp/target with spaces"));
+  TR_ASSERT_EQ(target->fileOffset, uint64_t(0x3080));
+  TR_ASSERT(!mappings.find(0x2000));
+
+  mappings.record("1000-2000 r-xp 00003000 08:01 13 /tmp/replacement\n");
+  TR_ASSERT(!mappings.find(0x1080));
+  auto library = mappings.find(0x3010);
+  TR_ASSERT(bool(library));
+  TR_ASSERT_EQ(library->fileOffset, uint64_t(0x1010));
 }
 
 TR_TEST(source_extract) {

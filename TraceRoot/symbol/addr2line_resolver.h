@@ -1,7 +1,7 @@
 #pragma once
 
 // MVP 实现：批量调用 addr2line 二进制（binutils 自带，Ubuntu 默认有）。
-// 一次 fork 一个 addr2line 进程，把一批地址写进 stdin、按行读回，摊薄进程启动开销；
+// 每个模块批量传入地址并按行读取输出，摊薄进程启动开销。
 // 结果带缓存，同一地址只解析一次。
 
 #include <memory>

@@ -32,7 +32,7 @@ struct ProcessResult {
 // release() 之后才 exec —— 保证"先挂探针、再跑目标"，且不丢 main 之前的初始化阶段。
 class ProcessRunner {
 public:
-  explicit ProcessRunner(RunSpec spec);
+  explicit ProcessRunner(RunSpec spec, int stdoutFd = -1, int stderrFd = -1);
 
   Result<pid_t> startPaused();
   Status release();
@@ -52,6 +52,8 @@ private:
   void fillResult(int status, const ::rusage& ru);
 
   RunSpec spec_;
+  int stdoutFd_;
+  int stderrFd_;
   pid_t   pid_{-1};
   int     pipe_fds_[2]{-1, -1};
   ProcessResult result_;

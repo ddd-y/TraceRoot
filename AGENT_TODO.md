@@ -93,7 +93,7 @@ KernSight（TraceRoot）是一个 eBPF 性能诊断工具，流程分两段：
   "probes": {
     "cpu_hotspot": {
       "key": "cpu_hotspot", "event": "cpu_clock", "sample_freq_hz": 199,
-      "top": [ {"ip": 140115, "samples": 45}, ... ]      // ← 注意：现在是裸 IP 地址！
+      "top": [ {"ip": 140115, "samples": 45, "function": "main", "file": "demo/bench.cpp", "line": 18}, ... ]
     },
     "page_fault": { "key":"page_fault", "top":[{"ip":...,"minor":1,"major":0}] },
     "block_io":     { "key":"block_io", "devices":[{"dev":...,"total":...,"slots":[...]}] },
@@ -125,7 +125,7 @@ KernSight（TraceRoot）是一个 eBPF 性能诊断工具，流程分两段：
   - 调用点 2 的 Prompt：把 trace 热点 + baseline 上下文喂给模型，输出「定位—根因—建议—代码示例—预期收益」。
 - [x] **校验模型返回的 JSON 和字段契约**，失败时生成降级结果。
 - [x] **实现 IP 到函数名和源码行的解析组件**，见 `TraceRoot/symbol/` 和 `TraceRoot/test/second/test_symbol.cpp`。
-- [ ] **将符号解析接入真实采集流程**，让有效的函数名和源码行随热点一起写入 `trace.json`。
+- [x] **将符号解析接入真实采集流程**，将解析到的函数名和源码行随热点一起写入 `trace.json`。
 
 ## 6. 探针白名单（catalog，LLM 只能选这些）
 
@@ -140,8 +140,8 @@ KernSight（TraceRoot）是一个 eBPF 性能诊断工具，流程分两段：
 
 ## 7. 注意事项
 
-1. **真实采集的热点定位目前使用指令地址。** `cpu_hotspot` 和 `page_fault` 将地址写入 `top[].ip`。`TraceRoot/symbol/` 已实现并有独立测试，接入实际采集后才能为真实报告补充函数名和源码行。
-2. **样例展示已解析的热点。** `agent/tests/fixtures/trace_symbolized.json` 预填了 `function`、`file` 和 `line`，用来验证报告展示。报告缺少这些字段时显示指令地址。
+1. **真实采集解析 CPU 热点和缺页热点。** 采集期间保留目标程序和共享库的地址映射，结束后用 `addr2line` 补充可解析的函数名、文件和行号。C/C++ 程序编译时加 `-g` 可保留文件和行号所需的调试信息。没有可用的映射或符号时，报告会显示已有的函数名或原始地址。
+2. **报告显示代码位置。** `agent/tests/fixtures/trace_symbolized.json` 预填了 `function`、`file` 和 `line`，用来验证报告展示。真实报告将可解析的热点位置写入本地报告。
 
 ## 8. 运行与集成
 
@@ -155,7 +155,7 @@ KernSight（TraceRoot）是一个 eBPF 性能诊断工具，流程分两段：
 
 ```bash
 sudo apt update
-sudo apt install build-essential cmake clang libbpf-dev bpftool pkg-config python3 sudo util-linux
+sudo apt install build-essential binutils cmake clang libbpf-dev bpftool pkg-config python3 sudo util-linux
 ```
 
 构建使用 `libbpf` 0.8.0 或更新版本。自动生成 `vmlinux.h` 时，CMake 优先尝试运行中内核对应的 `bpftool`。重新配置时会比对内核版本和 BTF 内容，变化后会重新生成。常规的 `./run.sh` 会先配置再构建。
@@ -198,7 +198,7 @@ python3 -m agent report --input trace.json --output report.json
 
 ### 自动测试
 
-[Linux CI](.github/workflows/linux-ci.yml) 在推送和拉取请求时使用 Ubuntu 24.04 构建 C++ 与 BPF 探针，运行 `kernsight_test` 和 Python 单测，并检查 CPU 热点探针是否采到实际样本。测试使用本地数据和建议文件。
+[Linux CI](.github/workflows/linux-ci.yml) 在推送和拉取请求时使用 Ubuntu 24.04 构建 C++ 与 BPF 探针，运行 `kernsight_test` 和 Python 单测，并检查实测 CPU 热点能否在报告里定位到源码行。测试使用本地数据和建议文件。
 
 ### 本地网页
 

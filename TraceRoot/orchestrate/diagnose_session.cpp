@@ -10,12 +10,15 @@
 #include <utility>
 #include <vector>
 
+#include "../common/fs.h"
 #include "../common/json_io.h"
 #include "../decision/probe_planner.h"
 #include "../decision/suggestion.h"
 #include "../probe/probe_manager.h"
 #include "../scan/capabilities.h"
 #include "../scan/scan_session.h"
+#include "../symbol/addr2line_resolver.h"
+#include "../symbol/hotspot_aggregator.h"
 
 namespace tr {
 
@@ -75,6 +78,30 @@ std::optional<SuggestionBundle> suggestionsForScan(const nlohmann::json& input,
   }
   warning = "invalid suggestions JSON or schema_version; using rules only";
   return std::nullopt;
+}
+
+Result<bool> waitWithModuleMappings(const LiveProcess& process, ModuleMappings& mappings,
+                                    std::optional<std::chrono::milliseconds> duration,
+                                    const std::string& pausedMaps = {}) {
+  using namespace std::chrono_literals;
+  const auto path = "/proc/" + std::to_string(process.pid()) + "/maps";
+  const auto start = monoNow();
+  const auto deadline = duration ? start + *duration : SteadyClock::time_point::max();
+  do {
+    auto snapshot = readProcFile(path);
+    auto exited = process.exitedWithin(0ms);
+    if (!exited || exited.value()) return exited;
+    if (snapshot && snapshot.value() != pausedMaps) mappings.record(std::move(snapshot.value()));
+
+    // 启动阶段较密，之后降低读取映射的频率。pidfd 在目标退出时立即唤醒。
+    const auto now = monoNow();
+    const auto interval = now - start < 25ms ? 2ms : 25ms;
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - now);
+    if (remaining <= 0ms) return false;
+    exited = process.exitedWithin(std::min(interval, remaining));
+    if (!exited || exited.value()) return exited;
+  } while (monoNow() < deadline);
+  return false;
 }
 
 } // namespace
@@ -230,6 +257,11 @@ Result<nlohmann::json> DiagnoseSession::runDeep(const ProbePlan& plan, const Liv
     return trace;
   }
 
+  auto resolver = Addr2LineResolver::create();
+  const bool collectLocations = resolver && std::any_of(probes.value().begin(), probes.value().end(), [](const auto& p) {
+    return p && (p->key() == "cpu_hotspot" || p->key() == "page_fault");
+  });
+  ModuleMappings mappings;
   if (process) {
     auto preflight = process->exitedWithin(std::chrono::milliseconds(0));
     if (!preflight) return preflight.error();
@@ -241,12 +273,23 @@ Result<nlohmann::json> DiagnoseSession::runDeep(const ProbePlan& plan, const Liv
     std::fprintf(stderr, "深度采集已开始（PID %d，%.3g 秒），现在可以复现操作。\n",
                  static_cast<int>(ctx.pid), duration.count() / 1000.0);
     const auto start = monoNow();
-    auto exited = process->exitedWithin(duration);
+    auto exited = collectLocations ? waitWithModuleMappings(*process, mappings, duration)
+                                   : process->exitedWithin(duration);
     if (!exited) return exited.error();
     trace["run"]["wall_time_ms"] = monoMs(start, monoNow());
     trace["run"]["target_exited"] = exited.value();
   } else {
+    std::optional<LiveProcess> target;
+    std::string pausedMaps;
+    if (collectLocations) {
+      if (auto opened = LiveProcess::open(ctx.pid); opened) target.emplace(std::move(opened.value()));
+      if (target) {
+        auto snapshot = readProcFile("/proc/" + std::to_string(ctx.pid) + "/maps");
+        if (snapshot) pausedMaps = std::move(snapshot.value());
+      }
+    }
     if (auto status = runner->release(); !status) return status.error();
+    if (target) (void)waitWithModuleMappings(*target, mappings, std::nullopt, pausedMaps);
     auto pr = runner->wait();
     if (!pr) return pr.error();
     trace["run"] = {{"cmd", opts_.target.argv}, {"wall_time_ms", pr.value().wall_ms},
@@ -260,6 +303,8 @@ Result<nlohmann::json> DiagnoseSession::runDeep(const ProbePlan& plan, const Liv
     if (r) probeResults[std::string(p->key())] = r.value();
     else probeResults[std::string(p->key())] = {{"error", r.error().message}, {"stage", "collect"}};
   }
+  probes.value().clear();
+  if (collectLocations) HotspotAggregator::addLocations(probeResults, mappings, *resolver.value());
   return trace;
 }
 

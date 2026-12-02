@@ -35,9 +35,9 @@ jobs:
           fi
           sudo ./build/TraceRoot/kernsight_test
 
-      - name: Verify live CPU hotspot samples
+      - name: Verify live CPU hotspot source locations
         run: |
-          c++ -O2 demo/bench.cpp -o build/ci-demo
+          c++ -O2 -g demo/bench.cpp -o build/ci-demo
           ./build/TraceRoot/TraceRoot ./build/ci-demo
           python3 - <<'PY'
           import json
@@ -53,14 +53,27 @@ jobs:
           PY
           sudo ./build/TraceRoot/TraceRoot --deep --baseline baseline.json \
             --suggestions suggestions.json -- ./build/ci-demo
+          python3 -m agent report --input trace.json --output build/ci-report.json --html build/ci-report.html
           python3 - <<'PY'
+          from html import escape
           import json
           from pathlib import Path
 
           trace = json.loads(Path('trace.json').read_text())
           probe = trace['probes'].get('cpu_hotspot', {})
-          samples = sum(row['samples'] for row in probe.get('top', []))
+          hotspots = probe.get('top', [])
+          samples = sum(row['samples'] for row in hotspots)
           if samples == 0:
               raise SystemExit(f'CPU hotspot recorded no samples: {probe or trace.get("note")}')
-          print(f'CPU hotspot recorded {samples} samples in the reported hotspots')
+          locations = {
+              f"{row['function']} ({row['file']}:{row['line']})"
+              for row in hotspots
+              if row.get('function') and row.get('file', '').endswith('bench.cpp') and row.get('line', 0) > 0
+          }
+          report = json.loads(Path('build/ci-report.json').read_text())
+          resolved = locations.intersection(row['location'] for row in report['stages']['deep'])
+          html = Path('build/ci-report.html').read_text()
+          if not any(escape(location) in html for location in resolved):
+              raise SystemExit('The report contains no resolved source location from the live CPU samples')
+          print(f'CPU hotspot recorded {samples} samples and showed {len(resolved)} source locations')
           PY
