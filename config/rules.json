@@ -43,17 +43,6 @@
       "suggest_probe": "page_fault"
     },
     {
-      "id": "io_wait",
-      "when": {
-        "all": [ { "metric": "io_wait_pct", "op": ">", "value": 10.0 } ],
-        "any": []
-      },
-      "bottleneck": "io",
-      "score": 0.75,
-      "evidence": "iowait={io_wait_pct:.1f}%",
-      "suggest_probe": "block_io"
-    },
-    {
       "id": "sched_contention",
       "when": {
         "all": [

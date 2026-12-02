@@ -1,0 +1,36 @@
+{
+  "schema_version": "kernsight.trace/1.0",
+  "plan_id": "plan-fixture",
+  "run": {
+    "mode": "sample",
+    "cmd": ["./bench", "--token=local-only"],
+    "wall_time_ms": 512.3,
+    "exit_code": 0
+  },
+  "probes": {
+    "cpu_hotspot": {
+      "key": "cpu_hotspot",
+      "event": "cpu_clock",
+      "sample_freq_hz": 199,
+      "top": [
+        {
+          "ip": 4096,
+          "samples": 45,
+          "function": "cache_thrash",
+          "file": "/work/local-only/bench.cpp",
+          "line": 18,
+          "snippet": "g_sink += mat[(size_t)i * n + j];"
+        }
+      ]
+    }
+  },
+  "baseline": {
+    "schema_version": "kernsight.baseline/1.0",
+    "scan_id": "scan-fixture",
+    "metrics": {
+      "cpu": {"avg_cores_used": 0.94},
+      "perf": {"available": true, "cycles": 4000000, "instructions": 3000000}
+    },
+    "assessment": {"primary_bottleneck": "cpu"}
+  }
+}

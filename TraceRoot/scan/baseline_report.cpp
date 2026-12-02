@@ -36,6 +36,10 @@ std::string computeRunFingerprint(const RunSpec& spec) {
 }
 
 nlohmann::json TargetReport::toJson() const {
+  if (process_identity) {
+    return {{"mode", "pid"}, {"pid", pid}, {"identity", process_identity->toJson()},
+            {"wall_time_ms", wall_time_ms}, {"threads_max", threads_max}};
+  }
   return nlohmann::json{
       {"cmd", cmd},
       {"cwd", cwd},

@@ -8,6 +8,7 @@
 #include "../../decision/probe_catalog.h"
 #include "../../decision/probe_planner.h"
 #include "../../decision/suggestion.h"
+#include "../../scan/rule_engine.h"
 
 using namespace tr;
 
@@ -100,6 +101,44 @@ TR_TEST(planner_param_clamp) {
       TR_ASSERT_EQ(p.params["sample_freq_hz"].get<int>(), 9999);   // 被钳制到 max
     }
   }
+}
+
+TR_TEST(host_io_wait_does_not_rank_as_a_target_bottleneck) {
+  ProcessMetrics proc;
+  proc.cpu_total_ms = 0;
+  SystemWindowSummary ambient;
+  ambient.available = true;
+  ambient.iowait_pct = 20;
+  const auto values = buildMetricValues(proc, {}, ambient);
+  TR_ASSERT(!values.contains("read_bytes"));
+  TR_ASSERT_EQ(values.at("cpu_total_ms"), 0.0);
+  auto configured = RuleEngine::loadFromFile("config/rules.json");
+  TR_ASSERT(bool(configured));
+  for (const auto& rules : {RuleEngine::builtin(), configured.value()}) {
+    const auto assessment = rules.evaluate(values);
+    TR_ASSERT(assessment.ranked.empty());
+    TR_ASSERT(assessment.recommended_probes.empty());
+  }
+}
+
+TR_TEST(planner_falls_back_to_cpu_hotspot_when_no_usable_probe_is_selected) {
+  auto baseline = makeBaseline();
+  baseline["assessment"]["recommended_probes"].clear();
+  baseline["metrics"]["cpu"]["avg_cores_used"] = 0.94;
+  const ProbePlanner planner;
+  const auto plan = planner.build(baseline, nullptr);
+  TR_ASSERT_EQ(plan.probes.size(), size_t(1));
+  TR_ASSERT_EQ(plan.probes.front().key, "cpu_hotspot");
+  TR_ASSERT_EQ(plan.probes.front().source, "fallback");
+  TR_ASSERT_EQ(plan.probes.front().params.at("sample_freq_hz"), 199);
+
+  const nlohmann::json caps = {{"perf_events_available", false}};
+  const auto blocked = planner.build(baseline, nullptr, &caps);
+  TR_ASSERT(blocked.probes.empty());
+  TR_ASSERT_EQ(blocked.dropped.at(0).code, "capability_missing");
+
+  baseline["metrics"]["cpu"]["avg_cores_used"] = nullptr;
+  TR_ASSERT(planner.build(baseline, nullptr).probes.empty());
 }
 
 TR_TEST(file_llm_client_missing_returns_empty) {

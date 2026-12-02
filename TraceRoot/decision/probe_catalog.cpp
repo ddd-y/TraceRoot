@@ -37,7 +37,7 @@ ProbeCatalog::ProbeCatalog() {
       "sched_latency", "调度延迟",
       "任务就绪队列等待时长 log2 直方图",
       {"sched"},
-      {"tracefs"},
+      {"btf"},
       1.5, false, true,
       {},
     },

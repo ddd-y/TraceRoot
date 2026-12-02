@@ -3,12 +3,16 @@
 // libbpf 的轻量 RAII 封装：BpfObject / BpfLink + HASH map 遍历工具。
 
 #include <bpf/libbpf.h>
+#include <sys/types.h>
 
 #include <string>
 
 #include "../common/result.h"
 
 namespace tr {
+
+// 由调用者 PID 命名空间选择目标；非正 PID 选择整机。
+Status configureTargetPid(bpf_map* map, pid_t pid);
 
 // RAII over struct bpf_object（不可拷贝，可移动）
 class BpfObject {

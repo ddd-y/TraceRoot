@@ -1,0 +1,15 @@
+{
+  "schema_version": "kernsight.trace/1.0",
+  "plan_id": "plan-partial",
+  "probes": {
+    "cpu_hotspot": {"top": [{"ip": 4096, "samples": 7}]},
+    "page_fault": {"error": "local-only probe failure detail"},
+    "block_io": {"devices": [{"dev": 2048, "total": 3, "slots": [0, 1, 2]}]},
+    "sched_latency": {"total": 5, "slots": [0, 0, 5]}
+  },
+  "baseline": {
+    "schema_version": "kernsight.baseline/1.0",
+    "scan_id": "scan-partial",
+    "metrics": {"perf": {"available": false}}
+  }
+}

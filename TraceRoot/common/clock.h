@@ -1,9 +1,12 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <string>
+#include <string_view>
+#include <unistd.h>
 
 namespace tr {
 
@@ -19,6 +22,13 @@ inline int64_t monoNowMs() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
              SteadyClock::now().time_since_epoch())
       .count();
+}
+
+inline std::string runId(std::string_view prefix) {
+  static std::atomic<uint64_t> sequence{0};
+  const auto now = std::chrono::system_clock::now().time_since_epoch().count();
+  return std::string(prefix) + std::to_string(now) + "-" + std::to_string(::getpid()) +
+         "-" + std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
 }
 
 // 本地时间，ISO8601 形态，写进报告用

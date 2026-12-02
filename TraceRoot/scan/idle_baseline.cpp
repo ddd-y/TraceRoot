@@ -6,12 +6,12 @@ namespace tr {
 
 SystemWindowSummary summarizeWindow(const Window<SystemSample>& w) {
   SystemWindowSummary s;
-  s.available = w.samples >= 1;
+  s.available = w.samples >= 2 && w.duration_ms > 0;
   s.samples = w.samples;
   s.window_ms = w.duration_ms;
+  if (!s.available) return s;
 
-  double secs = w.duration_ms / 1000.0;
-  if (secs <= 0) secs = 1.0;
+  const double secs = w.duration_ms / 1000.0;
 
   s.busy_pct = systemBusy(w.before, w.after).v;
   s.iowait_pct = systemIowait(w.before, w.after).v;
@@ -34,7 +34,7 @@ SystemWindowSummary summarizeWindow(const Window<SystemSample>& w) {
   s.read_iops = d(w.after.disk_reads_done, w.before.disk_reads_done) / secs;
   s.write_iops = d(w.after.disk_writes_done, w.before.disk_writes_done) / secs;
   double io_ticks_delta = d(w.after.disk_io_ticks_ms, w.before.disk_io_ticks_ms);
-  s.disk_util_pct = std::min(100.0, io_ticks_delta / (w.duration_ms > 0 ? w.duration_ms : 1.0) * 100.0);
+  s.disk_util_pct = std::min(100.0, io_ticks_delta / w.duration_ms * 100.0);
 
   s.context_switches_per_sec = d(w.after.ctxt, w.before.ctxt) / secs;
 
@@ -55,15 +55,14 @@ Result<SystemWindowSummary> collectIdleBaseline(SystemSampler& sys,
   auto w = sampleWindow<SystemSample>(window, std::chrono::milliseconds(100),
                                       [&]() { return sys.sample(); });
   if (!w) return w.error();
-  SystemWindowSummary s = summarizeWindow(w.value());
-  s.available = true;
-  return s;
+  return summarizeWindow(w.value());
 }
 
 nlohmann::json SystemWindowSummary::toJson() const {
   using nlohmann::json;
   return json{
       {"scope", scope},
+      {"available", available},
       {"window_ms", window_ms},
       {"samples", samples},
       {"cpu", {{"busy_pct", busy_pct}, {"iowait_pct", iowait_pct}, {"steal_pct", steal_pct}}},

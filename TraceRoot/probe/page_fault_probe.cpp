@@ -18,13 +18,7 @@ Status PageFaultProbe::attach() {
   auto* prog = obj_.findProgram("on_page_fault");
   if (!prog)
     return Fail(Error::make(ErrCode::Internal, "program 'on_page_fault' not found", "page_fault"));
-  auto* tmap = obj_.findMap("target");
-  if (!tmap)
-    return Fail(Error::make(ErrCode::Internal, "map 'target' not found", "page_fault"));
-
-  __u32 key0 = 0;
-  __u32 tgid = (__u32)(ctx_.pid > 0 ? ctx_.pid : 0);
-  bpf_map__update_elem(tmap, &key0, sizeof(key0), &tgid, sizeof(tgid), BPF_ANY);
+  if (auto status = configureTargetPid(obj_.findMap("target"), ctx_.pid); !status) return status;
 
   auto* link = bpf_program__attach_tracepoint(prog, "exceptions", "page_fault_user");
   if (!link)

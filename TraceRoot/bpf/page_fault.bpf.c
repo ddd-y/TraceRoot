@@ -2,8 +2,9 @@
 // 缺页热点：挂到 tracepoint exceptions/page_fault_user，按 faulting IP 计数，
 // 用 error_code 第 0 位区分 页不存在(≈major) / 保护或 COW(≈minor)。
 
-#include "vmlinux.h"
+#include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
+#include "target_pid.h"
 
 // WSL2 内核的 vmlinux.h(BTF) 未收录该 tracepoint 结构，手动定义（字段与内核 exceptions.h 一致）
 struct trace_event_raw_page_fault_user {
@@ -19,7 +20,7 @@ struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 1);
     __type(key, __u32);
-    __type(value, __u32);
+    __type(value, struct TargetPid);
 } target SEC(".maps");
 
 // 每地址的缺页计数，区分 minor / major
@@ -39,12 +40,8 @@ SEC("tracepoint/exceptions/page_fault_user")
 int on_page_fault(struct trace_event_raw_page_fault_user *ctx)
 {
     __u32 key = 0;
-    __u32 *tgid = bpf_map_lookup_elem(&target, &key);
-    if (tgid && *tgid != 0) {
-        __u64 pid_tgid = bpf_get_current_pid_tgid();
-        if ((pid_tgid >> 32) != *tgid)
-            return 0;
-    }
+    if (!matches_target(bpf_map_lookup_elem(&target, &key)))
+        return 0;
 
     __u64 ip = ctx->ip;
     struct fault_count *c = bpf_map_lookup_elem(&fault_counts, &ip);

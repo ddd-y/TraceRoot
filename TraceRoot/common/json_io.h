@@ -27,5 +27,6 @@ inline constexpr std::string_view kBaselineSchema   = "kernsight.baseline/1.0";
 inline constexpr std::string_view kSuggestionSchema = "kernsight.suggestion/1.0";
 inline constexpr std::string_view kPlanSchema       = "kernsight.plan/1.0";
 inline constexpr std::string_view kTraceSchema      = "kernsight.trace/1.0";
+inline constexpr std::string_view kReportSchema     = "kernsight.report/1.0";
 
 } // namespace tr

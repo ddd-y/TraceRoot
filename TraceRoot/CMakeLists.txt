@@ -19,6 +19,7 @@ set(KERNSIGHT_HEADERS
 
   "scan/system_sampler.h"
   "scan/procfs.h"
+  "scan/live_process.h"
   "scan/cpu_meter.h"
   "scan/idle_baseline.h"
   "scan/capabilities.h"
@@ -35,6 +36,7 @@ set(KERNSIGHT_HEADERS
 set(KERNSIGHT_LINUX_SOURCES
   "scan/system_sampler.cpp"
   "scan/procfs.cpp"
+  "scan/live_process.cpp"
   "scan/idle_baseline.cpp"
   "scan/capabilities.cpp"
   "scan/environment.cpp"
@@ -144,46 +146,67 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(LIBBPF REQUIRED IMPORTED_TARGET libbpf)
 
-  # ---- 找 bpftool：优先 /usr/lib/linux-tools/*/bpftool 真实二进制（WSL2 的 /usr/bin/bpftool 是 wrapper，不能用）----
-  file(GLOB _BPFTOOL_CANDIDATES "/usr/lib/linux-tools/*/bpftool")
-  if(_BPFTOOL_CANDIDATES)
-    list(GET _BPFTOOL_CANDIDATES 0 BPFTOOL)
-  else()
-    find_program(BPFTOOL bpftool)
-  endif()
+  # 优先当前内核工具，其次是 PATH 和其他已安装版本。生成时用实际 BTF 验证工具。
+  execute_process(COMMAND uname -r OUTPUT_VARIABLE KERNEL_RELEASE OUTPUT_STRIP_TRAILING_WHITESPACE)
+  set(KERNEL_BTF "/sys/kernel/btf/vmlinux")
+  find_program(_bpftool_on_path bpftool)
+  file(GLOB _linux_tools "/usr/lib/linux-tools/*/bpftool")
+  set(_bpftool_paths "/usr/lib/linux-tools/${KERNEL_RELEASE}/bpftool"
+                    "${BPFTOOL}" "${_bpftool_on_path}" ${_linux_tools})
+  unset(_bpftool_on_path CACHE)
+  set(_bpftools)
+  foreach(_tool IN LISTS _bpftool_paths)
+    if(EXISTS "${_tool}" AND NOT IS_DIRECTORY "${_tool}")
+      list(APPEND _bpftools "${_tool}")
+    endif()
+  endforeach()
+  list(REMOVE_DUPLICATES _bpftools)
 
   # ---- BPF C 编译成 .bpf.o ----
   # vmlinux.h 生成到 build 目录（而非源码目录），避免被 VS 的 rsync --delete 清掉
   set(BPF_OBJ_DIR "${CMAKE_CURRENT_BINARY_DIR}/bpf")
   file(MAKE_DIRECTORY "${BPF_OBJ_DIR}")
-  set(VMLINUX_H "${BPF_OBJ_DIR}/vmlinux.h")
-
-  if(BPFTOOL)
+  set(VMLINUX_INPUTS "${BPF_OBJ_DIR}/vmlinux.inputs")
+  if(_bpftools AND EXISTS "${KERNEL_BTF}")
+    set(VMLINUX_INCLUDE "${BPF_OBJ_DIR}")
+    set(VMLINUX_H "${VMLINUX_INCLUDE}/vmlinux.h")
+    set(VMLINUX_GENERATOR "${CMAKE_CURRENT_SOURCE_DIR}/bpf/generate_vmlinux.cmake")
+    file(SHA256 "${KERNEL_BTF}" BTF_SHA256)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KERNEL_BTF}")
+    set(_vmlinux_inputs "${KERNEL_RELEASE}\n${BTF_SHA256}\n${_bpftools}\n")
     add_custom_command(
-      OUTPUT ${VMLINUX_H}
-      COMMAND sh -c "${BPFTOOL} btf dump file /sys/kernel/btf/vmlinux format c > ${VMLINUX_H}"
+      OUTPUT "${VMLINUX_H}"
+      COMMAND "${CMAKE_COMMAND}" "-DBPFTOOL_CANDIDATES=${_bpftools}"
+              "-DBTF_FILE=${KERNEL_BTF}" "-DOUTPUT_FILE=${VMLINUX_H}" -P "${VMLINUX_GENERATOR}"
+      DEPENDS "${KERNEL_BTF}" "${VMLINUX_INPUTS}" "${VMLINUX_GENERATOR}" ${_bpftools}
       COMMENT "Generating vmlinux.h via bpftool"
       VERBATIM)
-  elseif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bpf/vmlinux.h")
-    message(FATAL_ERROR "找不到 bpftool 且 bpf/vmlinux.h 不存在，无法编译 BPF。请手动生成：bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h")
+  elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bpf/vmlinux.h")
+    set(VMLINUX_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/bpf")
+    set(VMLINUX_H "${VMLINUX_INCLUDE}/vmlinux.h")
+    set(_vmlinux_inputs "${VMLINUX_H}\n")
+  else()
+    message(FATAL_ERROR "生成 vmlinux.h 需要 bpftool 和 ${KERNEL_BTF}。请安装内核工具、通过 -DBPFTOOL 指定其路径，或提供 TraceRoot/bpf/vmlinux.h。")
+  endif()
+  # 内核版本、BTF 内容或工具变动时更新依赖；相同输入保留 mtime。
+  set(_previous_vmlinux_inputs "")
+  if(EXISTS "${VMLINUX_INPUTS}")
+    file(READ "${VMLINUX_INPUTS}" _previous_vmlinux_inputs)
+  endif()
+  if(NOT _previous_vmlinux_inputs STREQUAL _vmlinux_inputs)
+    file(WRITE "${VMLINUX_INPUTS}" "${_vmlinux_inputs}")
   endif()
 
   foreach(BPF_SRC ${KERNSIGHT_BPF_SOURCES})
     get_filename_component(BPF_NAME ${BPF_SRC} NAME_WE)
     set(BPF_OBJ "${BPF_OBJ_DIR}/${BPF_NAME}.bpf.o")
-    if(BPFTOOL)
-      set(_VMLINUX_INC ${BPF_OBJ_DIR})
-      set(_VMLINUX_DEP ${VMLINUX_H})
-    else()
-      set(_VMLINUX_INC ${CMAKE_CURRENT_SOURCE_DIR}/bpf)
-      set(_VMLINUX_DEP ${CMAKE_CURRENT_SOURCE_DIR}/bpf/vmlinux.h)
-    endif()
     add_custom_command(
       OUTPUT ${BPF_OBJ}
       COMMAND clang -g -O2 -target bpf -D__TARGET_ARCH_x86
-              -I${_VMLINUX_INC}
+              "-I${VMLINUX_INCLUDE}"
               -c ${CMAKE_CURRENT_SOURCE_DIR}/${BPF_SRC} -o ${BPF_OBJ}
-      DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${BPF_SRC} ${_VMLINUX_DEP}
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${BPF_SRC}" "${VMLINUX_H}" "${VMLINUX_INPUTS}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/bpf/target_pid.h"
       COMMENT "Compiling BPF ${BPF_NAME}"
       VERBATIM)
     list(APPEND KERNSIGHT_BPF_OBJECTS ${BPF_OBJ})

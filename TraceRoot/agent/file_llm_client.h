@@ -3,7 +3,7 @@
 // 文件桩：从磁盘文件读 LLM 返回的 JSON，便于离线联调（没有真实 LLM 也能跑通全流程）。
 // - analyzeBaseline 读 suggestionPath_
 // - generateReport   读 reportPath_
-// 文件不存在时返回"空建议 / 占位报告"，不报错。
+// 未指定文件时返回绑定本次编号的空建议和占位报告。
 
 #include <string>
 
@@ -13,7 +13,7 @@ namespace tr {
 
 class FileLlmClient : public ILlmClient {
 public:
-  FileLlmClient(std::string suggestionPath, std::string reportPath);
+  FileLlmClient(std::string suggestionPath = {}, std::string reportPath = {});
 
   Result<nlohmann::json> analyzeBaseline(const nlohmann::json& baseline) override;
   Result<nlohmann::json> generateReport(const nlohmann::json& trace) override;

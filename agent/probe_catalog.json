@@ -1,0 +1,39 @@
+[
+  {
+    "probe": "cpu_hotspot",
+    "title": "CPU 热点采样",
+    "purpose": "函数级 CPU 热点排行（perf_event 采样，按指令地址计数）",
+    "signals": ["cpu", "cache"],
+    "params": [
+      {
+        "name": "sample_freq_hz",
+        "default": 199,
+        "min": 1,
+        "max": 9999,
+        "unit": "Hz",
+        "doc": "采样频率，越高开销越大"
+      }
+    ]
+  },
+  {
+    "probe": "page_fault",
+    "title": "缺页异常分析",
+    "purpose": "按 faulting IP 统计缺页，区分 minor/major",
+    "signals": ["memory"],
+    "params": []
+  },
+  {
+    "probe": "block_io",
+    "title": "块 IO 延迟",
+    "purpose": "每设备 block IO 延迟 log2 直方图",
+    "signals": ["io"],
+    "params": []
+  },
+  {
+    "probe": "sched_latency",
+    "title": "调度延迟",
+    "purpose": "任务就绪队列等待时长 log2 直方图",
+    "signals": ["sched"],
+    "params": []
+  }
+]

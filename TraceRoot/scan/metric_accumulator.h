@@ -5,29 +5,25 @@
 #include <vector>
 
 #include "../third_party/nlohmann/json.hpp"
+#include "cpu_meter.h"
 #include "perf_counters.h"
-#include "procfs.h"
 
 namespace tr {
 
 // 进程级派生指标（scope = process）。与整机的 SystemWindowSummary 量纲不同，勿混用。
 struct ProcessMetrics {
   double wall_ms{0};
-  double user_ms{0}, sys_ms{0}, cpu_total_ms{0};
-  double avg_cores_used{0};
+  std::optional<double> user_ms, sys_ms, cpu_total_ms, avg_cores_used;
 
   bool perf_available{false};
   uint64_t cycles{0}, instructions{0}, cache_refs{0}, cache_misses{0};
   uint64_t branches{0}, branch_misses{0};
-  double ipc{0};
-  double cache_miss_pct{0};
-  double branch_miss_pct{0};
+  std::optional<double> ipc, cache_miss_pct, branch_miss_pct;
 
-  uint64_t rss_peak_bytes{0};
-  double minflt_per_sec{0}, majflt_per_sec{0};
-  uint64_t read_bytes{0}, write_bytes{0};
-  double voluntary_cs_per_sec{0}, involuntary_cs_per_sec{0};
-  int32_t threads_max{0};
+  std::optional<uint64_t> rss_peak_bytes, read_bytes, write_bytes;
+  std::optional<double> minflt_per_sec, majflt_per_sec, voluntary_cs_per_sec, involuntary_cs_per_sec;
+  std::optional<int32_t> threads_max;
+  int stat_samples{0}, io_samples{0}, sched_samples{0};
 
   nlohmann::json toJson() const;
 };
@@ -43,8 +39,7 @@ public:
                         std::optional<int64_t> ru_stime_us = std::nullopt) const;
 
 private:
-  bool       has_{false};
-  ProcSample first_, last_;
+  Window<ProcSample> stat_, io_, sched_;
   uint64_t   rss_peak_pages_{0};
   uint64_t   vm_hwm_bytes_{0};
   int32_t    threads_max_{0};

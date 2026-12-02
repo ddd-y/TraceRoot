@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include "environment.h"
 #include "idle_baseline.h"
+#include "live_process.h"
 #include "metric_accumulator.h"
 #include "process_runner.h"
 #include "rule_engine.h"
@@ -24,7 +26,8 @@ struct TargetReport {
   int    exit_code{0};
   std::string run_fingerprint;
   double wall_time_ms{0};
-  int    threads_max{0};
+  std::optional<int32_t> threads_max;
+  std::optional<ProcessIdentity> process_identity;
 
   nlohmann::json toJson() const;
 };

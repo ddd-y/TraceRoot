@@ -1,0 +1,66 @@
+name: Linux CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run Python tests
+        run: python3 -m unittest discover -s agent/tests -v
+
+      - name: Install Linux build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential binutils cmake clang libbpf-dev linux-tools-generic pkg-config
+
+      - name: Build the collector and BPF probes
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target TraceRoot kernsight_test --parallel 2
+
+      - name: Run C++ tests
+        run: |
+          if ! mountpoint -q /sys/kernel/tracing; then
+            sudo mount -t tracefs tracefs /sys/kernel/tracing
+          fi
+          sudo ./build/TraceRoot/kernsight_test
+
+      - name: Verify live CPU hotspot samples
+        run: |
+          c++ -O2 demo/bench.cpp -o build/ci-demo
+          ./build/TraceRoot/TraceRoot ./build/ci-demo
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          baseline = json.loads(Path('baseline.json').read_text())
+          suggestions = {
+              'schema_version': 'kernsight.suggestion/1.0',
+              'based_on': baseline['scan_id'],
+              'probes': [{'probe': 'cpu_hotspot', 'priority_hint': 1}],
+          }
+          Path('suggestions.json').write_text(json.dumps(suggestions))
+          PY
+          sudo ./build/TraceRoot/TraceRoot --deep --baseline baseline.json \
+            --suggestions suggestions.json -- ./build/ci-demo
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          trace = json.loads(Path('trace.json').read_text())
+          probe = trace['probes'].get('cpu_hotspot', {})
+          samples = sum(row['samples'] for row in probe.get('top', []))
+          if samples == 0:
+              raise SystemExit(f'CPU hotspot recorded no samples: {probe or trace.get("note")}')
+          print(f'CPU hotspot recorded {samples} samples in the reported hotspots')
+          PY

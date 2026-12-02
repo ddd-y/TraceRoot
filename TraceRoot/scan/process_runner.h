@@ -28,7 +28,7 @@ struct ProcessResult {
   int64_t ru_utime_us{0}, ru_stime_us{0};   // 用于退出后补 CPU 时间
 };
 
-// fork/exec + go-pipe。startPaused() 拉起后子进程阻塞在管道读端，
+// fork/exec + 启动信号。startPaused() 拉起后子进程阻塞等放行，
 // release() 之后才 exec —— 保证"先挂探针、再跑目标"，且不丢 main 之前的初始化阶段。
 class ProcessRunner {
 public:

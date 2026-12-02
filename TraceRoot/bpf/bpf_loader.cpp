@@ -1,8 +1,26 @@
 #include "bpf_loader.h"
+#include "target_pid.h"
 
+#include <sys/stat.h>
 #include <string>
 
 namespace tr {
+
+Status configureTargetPid(bpf_map* map, pid_t pid) {
+  if (!map) return Fail(Error::make(ErrCode::Internal, "map 'target' not found"));
+  TargetPid target{};
+  if (pid > 0) {
+    struct stat ns{};
+    if (::stat("/proc/self/ns/pid", &ns) < 0)
+      return Fail(Error::make(ErrCode::Io, "cannot identify collector PID namespace"));
+    target.pid_namespace = ns.st_ino;
+    target.pid = static_cast<__u32>(pid);
+  }
+  const __u32 key = 0;
+  if (bpf_map__update_elem(map, &key, sizeof(key), &target, sizeof(target), BPF_ANY) != 0)
+    return Fail(Error::make(ErrCode::Internal, "cannot configure probe target PID"));
+  return Ok();
+}
 
 BpfObject& BpfObject::operator=(BpfObject&& o) noexcept {
   if (this != &o) {

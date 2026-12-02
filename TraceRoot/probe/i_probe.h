@@ -3,6 +3,7 @@
 // 探针插件接口：统一的 load / attach / start / stop / collect 生命周期。
 
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@ public:
 
   virtual Status load() = 0;      // 打开 + 加载 BPF 对象
   virtual Status attach() = 0;    // 挂载到 perf_event / tracepoint
+  virtual Status captureBaseline(std::chrono::milliseconds) { return Ok(); } // 在带载探针挂载前
   virtual Status start() = 0;     // 使能采样
   virtual Status stop() = 0;      // 停止
   virtual Result<nlohmann::json> collect() = 0;   // 读 map → JSON

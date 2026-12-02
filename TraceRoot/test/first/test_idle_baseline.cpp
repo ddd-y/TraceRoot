@@ -49,6 +49,16 @@ TR_TEST(summarize_window_contention_low) {
   TR_ASSERT(s.flags.empty());
 }
 
+TR_TEST(single_system_snapshot_cannot_measure_wait) {
+  SystemSample snapshot;
+  snapshot.cpu_iowait = 20;
+  Window<SystemSample> window;
+  window.add(snapshot);
+  const auto summary = summarizeWindow(window);
+  TR_ASSERT_EQ(summary.samples, 1);
+  TR_ASSERT(!summary.available);
+}
+
 TR_TEST(collect_idle_baseline_runs) {
   auto sys = SystemSampler::open();
   TR_ASSERT(bool(sys));

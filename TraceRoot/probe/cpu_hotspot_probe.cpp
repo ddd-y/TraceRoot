@@ -30,8 +30,8 @@ Result<int> open_sampling_event(int cpu, int freq_hz, bool& used_hw) {
   attr.size = sizeof(attr);
   attr.type = PERF_TYPE_HARDWARE;
   attr.config = PERF_COUNT_HW_CPU_CYCLES;
-  attr.sample_freq = 1;
-  attr.freq = freq_hz;
+  attr.freq = 1;
+  attr.sample_freq = freq_hz;
   attr.disabled = 1;
   attr.exclude_hv = 1;
 
@@ -46,8 +46,8 @@ Result<int> open_sampling_event(int cpu, int freq_hz, bool& used_hw) {
   attr.size = sizeof(attr);
   attr.type = PERF_TYPE_SOFTWARE;
   attr.config = PERF_COUNT_SW_CPU_CLOCK;
-  attr.sample_freq = 1;
-  attr.freq = freq_hz;
+  attr.freq = 1;
+  attr.sample_freq = freq_hz;
   attr.disabled = 1;
 
   fd = (int)perf_event_open(&attr, -1, cpu, -1, 0);
@@ -77,12 +77,7 @@ Status CpuHotspotProbe::load() {
 Status CpuHotspotProbe::attach() {
   auto* prog = obj_.findProgram("on_sample");
   if (!prog) return Fail(Error::make(ErrCode::Internal, "program 'on_sample' not found", "cpu_hotspot"));
-  auto* tmap = obj_.findMap("target");
-  if (!tmap) return Fail(Error::make(ErrCode::Internal, "map 'target' not found", "cpu_hotspot"));
-
-  __u32 key0 = 0;
-  __u32 tgid = (__u32)(ctx_.pid > 0 ? ctx_.pid : 0);
-  bpf_map__update_elem(tmap, &key0, sizeof(key0), &tgid, sizeof(tgid), BPF_ANY);
+  if (auto status = configureTargetPid(obj_.findMap("target"), ctx_.pid); !status) return status;
 
   int n = ncpus();
   for (int cpu = 0; cpu < n; ++cpu) {

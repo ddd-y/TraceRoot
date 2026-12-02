@@ -38,6 +38,9 @@ Result<ProcSample> ProcFsReader::sample() const {
     long long v;
     while (ss >> v && n < 64) f[n++] = v;
     // f 下标 = 字段号 - 4
+    if (n <= 20 || f[18] < 0)
+      return Error::make(ErrCode::Parse, "missing required process stat fields", std::to_string(pid_));
+    s.start_time_ticks  = static_cast<uint64_t>(f[18]); // 字段22
     if (n > 6)  s.minflt       = (uint64_t)f[6];    // 字段10
     if (n > 7)  s.cminflt      = (uint64_t)f[7];    // 字段11
     if (n > 8)  s.majflt       = (uint64_t)f[8];    // 字段12
@@ -61,7 +64,7 @@ Result<ProcSample> ProcFsReader::sample() const {
       std::istringstream ls(line);
       std::string key;
       uint64_t val = 0;
-      ls >> key >> val;
+      if (!(ls >> key >> val)) continue;
       if (key == "read_bytes:") s.read_bytes = val;
       else if (key == "write_bytes:") s.write_bytes = val;
       else if (key == "syscr:") s.read_syscalls = val;
@@ -76,9 +79,9 @@ Result<ProcSample> ProcFsReader::sample() const {
     std::string line;
     while (std::getline(ss, line)) {
       std::istringstream ls(line);
-      std::string key, unit;
+      std::string key;
       uint64_t val = 0;
-      ls >> key >> val >> unit;
+      if (!(ls >> key >> val)) continue;
       if (key == "VmRSS:") s.vm_rss_bytes = val * 1024;
       else if (key == "VmHWM:") s.vm_hwm_bytes = val * 1024;
       else if (key == "VmSwap:") s.vm_swap_bytes = val * 1024;

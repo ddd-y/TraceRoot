@@ -41,6 +41,11 @@ suggestions.json
 llm_suggestions.json
 llm_report.json
 
+# ===== Python Agent =====
+__pycache__/
+*.pyc
+/.env
+
 # ===== Visual Studio / CMake IDE =====
 .vs/
 *.sln

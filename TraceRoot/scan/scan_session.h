@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
+
 #include "../common/result.h"
 #include "baseline_report.h"
 #include "metric_accumulator.h"
@@ -25,6 +28,8 @@ public:
   explicit ScanSession(ScanOptions opts);
 
   Result<BaselineReport> run();
+  Result<BaselineReport> observe(pid_t pid, std::chrono::milliseconds duration,
+                                 std::optional<uint64_t> expectedStartTime = std::nullopt);
 
 private:
   ScanOptions opts_;

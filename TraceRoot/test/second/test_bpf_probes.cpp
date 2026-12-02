@@ -106,14 +106,24 @@ TR_TEST(bpf_sched_latency) {
   SchedLatencyProbe probe(makeCtx());
   if (auto s = probe.load(); !s) TR_SKIP("load failed: " + s.error().message);
   if (auto s = probe.attach(); !s) TR_SKIP("attach failed: " + s.error().message);
-  probe.start();
+  TR_ASSERT(bool(probe.captureBaseline(std::chrono::milliseconds(100))));
+  TR_ASSERT(bool(probe.start()));
 
-  burnCpuAndMemory(std::chrono::milliseconds(300));
+  std::thread worker([] {
+    for (int i = 0; i < 10; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  });
+  worker.join();
 
-  probe.stop();
+  TR_ASSERT(bool(probe.stop()));
   auto r = probe.collect();
   TR_ASSERT(bool(r));
-  TR_ASSERT(r.value().contains("slots"));
+  const auto& target = r.value().at("target");
+  TR_ASSERT_EQ(r.value().at("scope"), "system");
+  TR_ASSERT_EQ(r.value().at("idle").at("scope"), "system");
+  TR_ASSERT_EQ(target.at("scope"), "process");
+  TR_ASSERT_EQ(target.at("available"), true);
+  TR_ASSERT(target.at("total").get<uint64_t>() >= 10);
+  TR_ASSERT(r.value().at("total").get<uint64_t>() >= target.at("total").get<uint64_t>());
 }
 
 TR_TEST(bpf_probe_manager_run) {

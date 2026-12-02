@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>TraceRoot 性能诊断</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="/">
+        <span class="brand-icon" aria-hidden="true">TR</span>
+        <span>TraceRoot</span>
+      </a>
+      <span class="system" id="system">本机</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="page-heading">
+      <h1>性能诊断</h1>
+      <div class="capture-readiness" id="capture-readiness" hidden>
+        <dl aria-label="本机采集能力">
+          <div><dt>样例</dt><dd data-readiness="sample">检测中</dd></div>
+          <div><dt>初筛</dt><dd data-readiness="initial">检测中</dd></div>
+          <div><dt>深挖</dt><dd data-readiness="deep">检测中</dd></div>
+        </dl>
+        <button class="secondary" id="check-capabilities" type="button">重新检测</button>
+      </div>
+      <p id="platform-message" role="status" hidden></p>
+      <p class="field-note" id="sudo-note" hidden>可以用 <code>./run.sh --ui --sudo</code> 启动网页并提前授权深挖。</p>
+    </div>
+
+    <div class="workspace">
+      <div class="main-column">
+        <section class="panel" aria-labelledby="run-title">
+          <h2 id="run-title">诊断任务</h2>
+          <form id="run-form">
+            <fieldset class="mode-picker">
+              <legend>采集方式</legend>
+              <div class="modes">
+                <label><input type="radio" name="mode" value="sample" checked><span>样例报告</span></label>
+                <label><input type="radio" name="mode" value="pid" data-capture disabled><span>程序已在运行</span></label>
+                <label><input type="radio" name="mode" value="launch" data-capture disabled><span>启动一个程序</span></label>
+                <label><input type="radio" name="mode" value="demo" data-capture disabled><span>内置演示</span></label>
+              </div>
+            </fieldset>
+            <p class="mode-note" data-panel="sample">用内置的数据生成一份诊断报告。</p>
+            <fieldset data-panel="pid" hidden disabled>
+              <div class="process-search">
+                <label class="field">
+                  <span>搜索本机进程</span>
+                  <input id="process-query" type="search" placeholder="输入进程名或 PID" autocomplete="off">
+                </label>
+                <button class="secondary" id="refresh-processes" type="button">刷新列表</button>
+              </div>
+              <select id="process-list" class="process-list" size="5" aria-label="搜索到的进程" aria-describedby="process-message" hidden></select>
+              <p class="field-note" id="process-message" role="status"></p>
+              <div class="fields-inline process-fields">
+                <label class="field">
+                  <span>进程号（可手填）</span>
+                  <input id="pid" type="number" min="1" max="2147483647" step="1" placeholder="例如 1234" required>
+                </label>
+                <label class="field">
+                  <span>采集时间（秒）</span>
+                  <input id="duration" type="number" min="2" max="2147483647" step="1" value="30" required>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset class="launch-fields" data-panel="launch" hidden disabled>
+              <label class="field">
+                <span>工作目录（可选）</span>
+                <input id="working-directory" class="mono" type="text" placeholder="/srv/my-app" autocomplete="off" spellcheck="false" aria-describedby="cwd-note">
+              </label>
+              <p class="field-note" id="cwd-note">填写平时启动程序前进入的文件夹。留空使用 TraceRoot 项目目录。</p>
+              <label class="field">
+                <span>启动命令</span>
+                <input id="command" class="mono" type="text" placeholder='./bin/server --config "config file.yaml"' autocomplete="off" spellcheck="false" required>
+              </label>
+              <p class="field-note">命令里的路径含空格时用引号包住。初筛和深挖使用同一工作目录。</p>
+            </fieldset>
+            <p class="mode-note" data-panel="demo" hidden>运行项目自带的性能测试程序。</p>
+            <div class="actions">
+              <button class="primary" id="run-button" type="submit" disabled>开始诊断</button>
+              <span id="run-message" class="message" role="status"></span>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel run-panel" aria-labelledby="log-title">
+          <div class="panel-header">
+            <h2 id="log-title">运行记录</h2>
+            <span class="status" id="run-status" data-state="idle" role="status">等待运行</span>
+          </div>
+          <pre id="run-log" aria-label="采集日志" tabindex="0">开始诊断后，这里会显示运行进度。</pre>
+          <div class="report-actions" id="report-actions" hidden>
+            <a class="button primary" id="open-report" target="_blank" rel="noopener noreferrer">打开 HTML 报告</a>
+            <a class="button secondary" id="download-report" download="report.json">下载 JSON</a>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="history-title">
+          <div class="panel-header">
+            <h2 id="history-title">历史报告</h2>
+            <button class="secondary" id="refresh-history" type="button" disabled>刷新</button>
+          </div>
+          <p class="message history-message" id="history-message" role="status">等待连接</p>
+          <ul class="history-list" id="history-list" hidden></ul>
+        </section>
+      </div>
+
+      <section class="panel settings" aria-labelledby="config-title">
+        <div class="panel-header">
+          <h2 id="config-title">模型配置</h2>
+          <span class="status" id="key-status" data-state="idle">读取中</span>
+        </div>
+        <form id="config-form">
+          <label class="field">
+            <span>API 地址</span>
+            <input id="base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" required>
+          </label>
+          <label class="field">
+            <span>模型名称</span>
+            <input id="model" type="text" placeholder="填写模型的 API 名称" autocomplete="off" spellcheck="false" required>
+          </label>
+          <div class="field">
+            <label for="api-key">API Key</label>
+            <div class="password-field">
+              <input id="api-key" type="password" placeholder="输入 API Key" autocomplete="off" spellcheck="false">
+              <button id="toggle-key" type="button" class="quiet" aria-controls="api-key" aria-pressed="false">显示</button>
+            </div>
+          </div>
+          <p class="field-note" id="key-note">配置保存到项目的 <code>.env</code>。</p>
+          <div class="actions config-actions">
+            <button id="test-model" class="secondary" type="button" disabled>测试连接</button>
+            <button id="save-config" class="primary" type="submit" disabled>保存配置</button>
+          </div>
+          <p id="config-message" class="message config-message" role="status"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

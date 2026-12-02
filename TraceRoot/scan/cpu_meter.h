@@ -23,10 +23,15 @@ struct Percent { double v{0}; };   // 单位：占全部核的百分比
 
 template <class Snapshot>
 struct Window {
-  Snapshot before;
-  Snapshot after;
+  Snapshot before{};
+  Snapshot after{};
   double    duration_ms{0};
-  int       samples{1};
+  int       samples{0};
+
+  void add(const Snapshot& value) {
+    if (samples++ == 0) before = value;
+    after = value;
+  }
 };
 
 // 通用采集窗口。total 为上限，shouldStop 为提前结束谓词（如目标已退出）。
@@ -43,9 +48,7 @@ Result<Window<Snapshot>> sampleWindow(
   if (!b) return b.error();
 
   Window<Snapshot> w;
-  w.before = b.value();
-  w.after = b.value();
-  w.samples = 1;
+  w.add(b.value());
 
   auto t0 = monoNow();
   while (true) {
@@ -54,8 +57,7 @@ Result<Window<Snapshot>> sampleWindow(
     std::this_thread::sleep_for(period);
     auto a = source();
     if (!a) return a.error();
-    w.after = a.value();
-    ++w.samples;
+    w.add(a.value());
   }
   w.duration_ms = monoMs(t0, monoNow());
   return w;

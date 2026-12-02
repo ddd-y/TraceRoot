@@ -35,13 +35,14 @@ int runFullPhase1Flow(const std::vector<std::string>& targetArgv,
   std::printf("\n===== phase1 full flow =====\n");
   std::printf("scan_id           : %s\n", r.scan_id.c_str());
   std::printf("target wall_ms    : %.1f\n", r.target.wall_time_ms);
-  std::printf("cpu_total_ms      : %.1f\n", r.metrics.cpu_total_ms);
-  std::printf("avg_cores_used    : %.2f\n", r.metrics.avg_cores_used);
-  std::printf("rss_peak_bytes    : %llu\n", (unsigned long long)r.metrics.rss_peak_bytes);
+  if (r.metrics.cpu_total_ms) std::printf("cpu_total_ms      : %.1f\n", *r.metrics.cpu_total_ms);
+  if (r.metrics.avg_cores_used) std::printf("avg_cores_used    : %.2f\n", *r.metrics.avg_cores_used);
+  if (r.metrics.rss_peak_bytes)
+    std::printf("rss_peak_bytes    : %llu\n", static_cast<unsigned long long>(*r.metrics.rss_peak_bytes));
   if (r.metrics.perf_available) {
-    std::printf("ipc               : %.3f\n", r.metrics.ipc);
-    std::printf("cache_miss_pct    : %.1f%%\n", r.metrics.cache_miss_pct);
-    std::printf("branch_miss_pct   : %.1f%%\n", r.metrics.branch_miss_pct);
+    if (r.metrics.ipc) std::printf("ipc               : %.3f\n", *r.metrics.ipc);
+    if (r.metrics.cache_miss_pct) std::printf("cache_miss_pct    : %.1f%%\n", *r.metrics.cache_miss_pct);
+    if (r.metrics.branch_miss_pct) std::printf("branch_miss_pct   : %.1f%%\n", *r.metrics.branch_miss_pct);
   } else {
     std::printf("perf              : unavailable\n");
   }

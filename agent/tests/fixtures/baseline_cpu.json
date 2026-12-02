@@ -1,0 +1,35 @@
+{
+  "schema_version": "kernsight.baseline/1.0",
+  "scan_id": "scan-fixture",
+  "environment": {
+    "capabilities": {
+      "btf_available": true,
+      "tracefs_mounted": true,
+      "perf_events_available": true
+    }
+  },
+  "idle_baseline": {"cpu": {"busy_pct": 3.4, "iowait_pct": 0.2}},
+  "target": {
+    "cmd": ["./bench", "--token=local-only"],
+    "cwd": "/work/local-only",
+    "exit_code": 0
+  },
+  "metrics": {
+    "scope": "process",
+    "cpu": {"cpu_total_ms": 481.4, "avg_cores_used": 0.94},
+    "perf": {
+      "available": true,
+      "cycles": 4000000,
+      "instructions": 3000000,
+      "ipc": 1.3333,
+      "cache_references": 100000,
+      "cache_misses": 18000,
+      "cache_miss_pct": 18.0
+    }
+  },
+  "assessment": {
+    "primary_bottleneck": "cpu",
+    "bottlenecks": [{"type": "cpu", "score": 0.85}],
+    "recommended_probes": [{"probe": "cpu_hotspot", "priority": 1, "source": "rule"}]
+  }
+}

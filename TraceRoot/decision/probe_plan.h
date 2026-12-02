@@ -16,7 +16,7 @@ struct ProbeSelection {
   bool           enabled{false};
   int            priority{5};
   nlohmann::json params;      // 已钳制、已补默认值
-  std::string    source;      // "rule" | "llm" | "rule+llm"
+  std::string    source;      // "rule" | "llm" | "rule+llm" | "fallback"
   std::string    reason;      // 为什么开 / 为什么关
 };
 

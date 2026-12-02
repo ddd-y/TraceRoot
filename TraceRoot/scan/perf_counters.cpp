@@ -4,7 +4,6 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <string>
@@ -72,7 +71,6 @@ Result<PerfCounterGroup> PerfCounterGroup::open(pid_t pid,
   }
 
   PerfCounterGroup g;
-  int group_fd = -1;
   for (size_t i = 0; i < events.size(); ++i) {
     struct perf_event_attr attr;
     std::memset(&attr, 0, sizeof(attr));
@@ -80,22 +78,20 @@ Result<PerfCounterGroup> PerfCounterGroup::open(pid_t pid,
     if (!eventToAttr(events[i], attr)) {
       return Error::make(ErrCode::Unsupported, "unknown hw event", "PerfCounterGroup::open");
     }
-    attr.disabled = 1;                 // 先停住，等 enable()
+    attr.disabled = i == 0;            // 组长停止时，整组均暂停
     attr.inherit = 1;                  // 覆盖子进程
     attr.exclude_hv = 1;
     attr.exclude_kernel = include_kernel ? 0 : 1;
-    if (i == 0) {
+    if (i == 0)
       attr.read_format = PERF_FORMAT_GROUP | PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
-      group_fd = (int)perfEventOpen(&attr, pid, -1, -1, 0);
-    } else {
-      group_fd = (int)perfEventOpen(&attr, pid, -1, group_fd, 0);
-    }
-    if (group_fd < 0) {
+    const int leader = g.fds_.empty() ? -1 : g.fds_.front();
+    const int fd = (int)perfEventOpen(&attr, pid, -1, leader, PERF_FLAG_FD_CLOEXEC);
+    if (fd < 0) {
       int err = errno;
       return Error::make(errnoToErr(err), "perf_event_open failed",
                          "event#" + std::to_string(i));
     }
-    g.fds_.push_back(group_fd);
+    g.fds_.push_back(fd);
   }
   return std::move(g);   // PerfCounterGroup 不可复制，显式移动
 }
@@ -125,13 +121,14 @@ Result<CounterSnapshot> PerfCounterGroup::read() const {
   if (got < 0) {
     return Error::make(errnoToErr(errno), "perf group read failed", "read");
   }
-  uint64_t nr = buf[0];
+  if (got != static_cast<ssize_t>(buf.size() * sizeof(uint64_t)) || buf[0] != n) {
+    return Error::make(ErrCode::Io, "incomplete perf group read", "read");
+  }
   CounterSnapshot s;
   s.time_enabled_ns = buf[1];
   s.time_running_ns = buf[2];
   double sc = s.scale();
-  uint64_t count = std::min<uint64_t>(nr, n);
-  for (uint64_t i = 0; i < count; ++i) {
+  for (size_t i = 0; i < n; ++i) {
     s.values.push_back((uint64_t)(double(buf[3 + i]) * sc));
   }
   return s;

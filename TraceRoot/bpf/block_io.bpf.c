@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 // 块 IO 延迟：issue 时记时间戳，complete 时算延迟，按设备做 log2 延迟直方图。
 
-#include "vmlinux.h"
+#include <vmlinux.h>
 #include <bpf/bpf_helpers.h>
 
 // WSL2 内核的 vmlinux.h(BTF) 未收录 block tracepoint 结构，手动定义（字段与内核 block.h 一致）

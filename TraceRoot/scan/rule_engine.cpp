@@ -61,25 +61,31 @@ std::map<std::string, double> buildMetricValues(const ProcessMetrics& proc,
                                                 const SystemWindowSummary& ambient) {
   std::map<std::string, double> m;
   m["wall_time_ms"] = proc.wall_ms;
-  m["cpu_total_ms"] = proc.cpu_total_ms;
-  m["avg_cores_used"] = proc.avg_cores_used;
-  m["rss_peak_bytes"] = double(proc.rss_peak_bytes);
-  m["minflt_per_sec"] = proc.minflt_per_sec;
-  m["majflt_per_sec"] = proc.majflt_per_sec;
-  m["read_bytes"] = double(proc.read_bytes);
-  m["write_bytes"] = double(proc.write_bytes);
-  m["voluntary_cs_per_sec"] = proc.voluntary_cs_per_sec;
-  m["involuntary_cs_per_sec"] = proc.involuntary_cs_per_sec;
+  const auto add = [&](const char* name, const auto& value) {
+    if (value) m[name] = static_cast<double>(*value);
+  };
+  add("cpu_total_ms", proc.cpu_total_ms);
+  add("avg_cores_used", proc.avg_cores_used);
+  add("rss_peak_bytes", proc.rss_peak_bytes);
+  add("minflt_per_sec", proc.minflt_per_sec);
+  add("majflt_per_sec", proc.majflt_per_sec);
+  add("read_bytes", proc.read_bytes);
+  add("write_bytes", proc.write_bytes);
+  add("voluntary_cs_per_sec", proc.voluntary_cs_per_sec);
+  add("involuntary_cs_per_sec", proc.involuntary_cs_per_sec);
   if (proc.perf_available) {
-    m["ipc"] = proc.ipc;
-    m["cache_miss_pct"] = proc.cache_miss_pct;
-    m["branch_miss_pct"] = proc.branch_miss_pct;
+    add("ipc", proc.ipc);
+    add("cache_miss_pct", proc.cache_miss_pct);
+    add("branch_miss_pct", proc.branch_miss_pct);
   }
-  m["io_wait_pct"] = ambient.iowait_pct;   // 运行期整机 iowait 作为 IO 争用代理
-  m["host_busy_pct"] = ambient.busy_pct;
-  m["idle_busy_pct"] = idle.busy_pct;
-  m["idle_iowait_pct"] = idle.iowait_pct;
-  m["idle_steal_pct"] = idle.steal_pct;
+  if (ambient.available) {
+    m["host_busy_pct"] = ambient.busy_pct;
+  }
+  if (idle.available) {
+    m["idle_busy_pct"] = idle.busy_pct;
+    m["idle_iowait_pct"] = idle.iowait_pct;
+    m["idle_steal_pct"] = idle.steal_pct;
+  }
   return m;
 }
 
@@ -226,9 +232,6 @@ RuleEngine RuleEngine::builtin() {
   add("mem_fault_pressure", "memory", 0.70,
       {{"majflt_per_sec", ">", 5.0}, {"rss_peak_bytes", ">", 536870912.0}}, {},
       "major fault={majflt_per_sec:.1f}/s，峰值 RSS={rss_peak_bytes:.0f}B", "page_fault");
-  add("io_wait", "io", 0.75,
-      {{"io_wait_pct", ">", 10.0}}, {},
-      "iowait={io_wait_pct:.1f}%", "block_io");
   add("sched_contention", "sched", 0.65,
       {{"involuntary_cs_per_sec", ">", 200.0}, {"avg_cores_used", "<", 1.0}}, {},
       "非自愿切换={involuntary_cs_per_sec:.0f}/s 但仅用 {avg_cores_used:.2f} 核", "sched_latency");

@@ -23,8 +23,9 @@ class ProbePlanner {
 public:
   explicit ProbePlanner(PlannerPolicy policy = {});
 
-  // baseline: baseline.json；suggestions: 可为 nullptr（纯规则模式）
-  ProbePlan build(const nlohmann::json& baseline, const SuggestionBundle* suggestions) const;
+  // suggestions 可为空。分阶段深挖使用当前进程的能力，其他调用默认沿用 baseline。
+  ProbePlan build(const nlohmann::json& baseline, const SuggestionBundle* suggestions,
+                  const nlohmann::json* runtimeCapabilities = nullptr) const;
 
 private:
   PlannerPolicy policy_;

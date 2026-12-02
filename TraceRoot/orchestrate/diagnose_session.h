@@ -16,6 +16,7 @@
 #include "../agent/llm_client.h"
 #include "../common/result.h"
 #include "../decision/probe_plan.h"
+#include "../scan/live_process.h"
 #include "../scan/process_runner.h"
 
 namespace tr {
@@ -35,8 +36,23 @@ public:
   // 跑完整链路，返回最终 report.json
   Result<nlohmann::json> run();
 
+  // 使用已保存的初筛和建议，写出 plan.json 和 trace.json 并返回 trace。
+  Result<nlohmann::json> runFromBaseline(const nlohmann::json& baseline,
+                                        const nlohmann::json& suggestions);
+  Result<nlohmann::json> observeFromBaseline(const nlohmann::json& baseline,
+                                            const nlohmann::json& suggestions,
+                                            pid_t pid, std::chrono::milliseconds duration);
+
 private:
-  Result<nlohmann::json> runDeep(const ProbePlan& plan);
+  Result<nlohmann::json> planAndCollect(const nlohmann::json& baseline,
+                                        const nlohmann::json& suggestions,
+                                        const LiveProcess* process = nullptr,
+                                        std::chrono::milliseconds duration = {});
+  Result<nlohmann::json> collectTrace(const nlohmann::json& baseline, const ProbePlan& plan,
+                                      const LiveProcess* process = nullptr,
+                                      std::chrono::milliseconds duration = {});
+  Result<nlohmann::json> runDeep(const ProbePlan& plan, const LiveProcess* process,
+                                 std::chrono::milliseconds duration);
 
   DiagnoseOptions opts_;
 };

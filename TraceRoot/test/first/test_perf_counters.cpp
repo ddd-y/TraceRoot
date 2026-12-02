@@ -15,16 +15,21 @@ TR_TEST(perf_group_software_events) {
                                   /*include_kernel=*/true);
   if (!g) TR_SKIP("perf_event_open unavailable: " + g.error().message);
 
-  auto group = std::move(g.value());
-  group.enable();
+  // 第三个事件必须继续用首个事件作为组长。
+  auto triple = PerfCounterGroup::open(::getpid(),
+                                       {HwEvent::ContextSwitches, HwEvent::PageFaults, HwEvent::PageFaults},
+                                       /*include_kernel=*/true);
+  TR_ASSERT(bool(triple));
+  auto group = std::move(triple.value());
+  TR_ASSERT(bool(group.enable()));
   volatile int x = 0;
   for (int i = 0; i < 1000000; ++i) x += i;   // 制造一点 CPU 活动
   (void)x;
-  group.disable();
+  TR_ASSERT(bool(group.disable()));
 
   auto snap = group.read();
   TR_ASSERT(bool(snap));
-  TR_ASSERT_EQ(snap.value().values.size(), size_t(2));
+  TR_ASSERT_EQ(snap.value().values.size(), size_t(3));
   TR_ASSERT(snap.value().time_enabled_ns > 0);
   TR_ASSERT(snap.value().values[1] >= 0);   // 页错误计数可读
 }
